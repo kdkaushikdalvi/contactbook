@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "People — Contact book",
+  "short_name": "People",
+  "description": "A simple, private contact book.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f8fa",
+  "theme_color": "#f7f8fa",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
