@@ -1,5 +1,6 @@
 const CACHE_NAME = 'people-app-v1'
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg']
+const APP_BASE = new URL(self.registration.scope).pathname
+const APP_SHELL = [APP_BASE, `${APP_BASE}index.html`, `${APP_BASE}manifest.webmanifest`, `${APP_BASE}icon.svg`]
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)))
@@ -19,9 +20,9 @@ self.addEventListener('fetch', event => {
   if (event.request.mode === 'navigate') {
     event.respondWith(fetch(event.request).then(response => {
       const copy = response.clone()
-      void caches.open(CACHE_NAME).then(cache => cache.put('/index.html', copy))
+      void caches.open(CACHE_NAME).then(cache => cache.put(`${APP_BASE}index.html`, copy))
       return response
-    }).catch(() => caches.match('/index.html')))
+    }).catch(() => caches.match(`${APP_BASE}index.html`)))
     return
   }
 

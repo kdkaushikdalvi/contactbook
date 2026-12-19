@@ -3,20 +3,13 @@ import { ArrowDownAZ, ArrowUpRight, BriefcaseBusiness, Check, ChevronDown, Circl
 
 type Contact = { id: string; name: string; email: string; phone: string; company: string; color: string; favorite: boolean }
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }> }
-const seed: Contact[] = [
-  { id: '1', name: 'Alex Morgan', email: 'alex.morgan@email.com', phone: '+1 (415) 555-0132', company: 'Figma', color: 'bg-sky-100 text-sky-700', favorite: true },
-  { id: '2', name: 'Jamie Chen', email: 'jamie.chen@email.com', phone: '+1 (415) 555-0184', company: 'Linear', color: 'bg-violet-100 text-violet-700', favorite: false },
-  { id: '3', name: 'Sam Rivera', email: 'sam.rivera@email.com', phone: '+1 (415) 555-0167', company: 'Notion', color: 'bg-orange-100 text-orange-700', favorite: true },
-  { id: '4', name: 'Taylor Kim', email: 'taylor.kim@email.com', phone: '+1 (415) 555-0191', company: 'Vercel', color: 'bg-emerald-100 text-emerald-700', favorite: false },
-  { id: '5', name: 'Jordan Lee', email: 'jordan.lee@email.com', phone: '+1 (415) 555-0128', company: 'Stripe', color: 'bg-pink-100 text-pink-700', favorite: false },
-]
 const colors = ['bg-sky-100 text-sky-700', 'bg-violet-100 text-violet-700', 'bg-orange-100 text-orange-700', 'bg-emerald-100 text-emerald-700', 'bg-pink-100 text-pink-700']
 const initials = (name: string) => name.split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase()
 
 function App() {
   const [contacts, setContacts] = useState<Contact[]>(() => {
-    try { const saved = localStorage.getItem('people-contacts'); return saved ? JSON.parse(saved) as Contact[] : seed }
-    catch { return seed }
+    try { const saved = localStorage.getItem('people-contacts'); return saved ? JSON.parse(saved) as Contact[] : [] }
+    catch { return [] }
   })
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'all' | 'favorites'>('all')
