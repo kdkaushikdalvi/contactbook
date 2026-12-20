@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { BriefcaseBusiness, Check, CircleHelp, Ellipsis, Plus, Settings2, SlidersHorizontal, Trash2, Users, X, Download, HardDriveDownload, Moon, Sun, Menu, MessageSquare, ArrowLeft, Phone, Pencil, Folder, FolderPlus, Pin, PinOff, House } from 'lucide-react'
+import { BriefcaseBusiness, Check, Ellipsis, Plus, SlidersHorizontal, Trash2, Users, X, Download, RefreshCw, Moon, Sun, Menu, MessageSquare, ArrowLeft, Phone, Pencil, Folder, FolderPlus, Pin, PinOff, House } from 'lucide-react'
 
 type Contact = { id: string; name: string; phone: string; company?: string; color: string; favorite: boolean; groupIds?: string[]; contactCount?: number }
 type Sort = 'most' | 'az' | 'za' | 'recent'
@@ -191,10 +191,10 @@ function App() {
   const clearCache = async () => {
     try {
       if ('caches' in window) await Promise.all((await caches.keys()).filter(key => key.startsWith('people-app-')).map(key => caches.delete(key)))
-      setNotice('App cache cleared. Refreshing…')
+      setNotice('Refreshing…')
       window.setTimeout(() => window.location.reload(), 500)
     } catch {
-      setNotice('Could not clear the app cache. Please try again.')
+      setNotice('Could not refresh. Please try again.')
     }
   }
 
@@ -219,10 +219,12 @@ function App() {
           <button role="menuitem" onClick={() => deleteGroup(group.id)} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[12px] text-red-500 hover:bg-red-50 dark:hover:bg-red-500/15"><Trash2 size={14}/> Delete group</button>
         </div>}
       </div>)}
-      <div className="mb-3 mt-8 flex items-center justify-between px-2"><span className="text-[10px] font-semibold uppercase tracking-[1.15px] text-(--text-4)">Manage</span></div>
-      <button className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><SlidersHorizontal size={16}/> Import & export</button>
-      <div className="mb-4 mt-5 space-y-1 border-t border-(--border-subtle) pt-4"><button onClick={() => { closeSidebar(); void installApp() }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><Download size={16}/> {isInstalled ? 'App installed' : 'Install app'}</button><button onClick={() => { closeSidebar(); void clearCache() }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><HardDriveDownload size={16}/> Clear app cache</button></div>
-      <div className="mt-auto space-y-1 border-t border-(--border-subtle) pt-4"><button onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)">{theme === 'dark' ? <Moon size={16}/> : <Sun size={16}/>} Theme <span className="ml-auto rounded-md bg-(--muted) px-1.5 py-0.5 text-[11px] capitalize text-(--text-2)">{theme}</span></button><button className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><Settings2 size={16}/> Settings</button><button className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><CircleHelp size={16}/> Help & feedback</button></div>
+      <div className="mt-auto pt-8">
+      <div className="mb-3 flex items-center justify-between px-2"><span className="text-[10px] font-semibold uppercase tracking-[1.15px] text-(--text-4)">Manage</span></div>
+      <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><SlidersHorizontal size={16}/> Import & export</button>
+      <div className="mb-4 mt-5 space-y-1 border-t border-(--border-subtle) pt-4"><button onClick={() => { closeSidebar(); void installApp() }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><Download size={16}/> {isInstalled ? 'App installed' : 'Install app'}</button><button onClick={() => { closeSidebar(); void clearCache() }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><RefreshCw size={16}/> Refresh</button></div>
+      <div className="space-y-1 border-t border-(--border-subtle) pt-4"><button onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)">{theme === 'dark' ? <Moon size={16}/> : <Sun size={16}/>} Theme <span className="ml-auto rounded-md bg-(--muted) px-1.5 py-0.5 text-[11px] capitalize text-(--text-2)">{theme}</span></button></div>
+      </div>
     </aside>
 
     <main className="lg:ml-[244px]">
