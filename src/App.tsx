@@ -120,7 +120,7 @@ function App() {
     return byName
   }), [contacts, filter, sort])
   const markContacted = (id: string) => save(contacts.map(contact => contact.id === id ? { ...contact, contactCount: (contact.contactCount ?? 0) + 1 } : contact))
-  const title = activeGroup?.name ?? 'Contacts'
+  const title = activeGroup?.name ?? 'All'
   const resetForm = () => { setPage('list'); setEditingId(null); setName(''); setPhone(''); setNewContactGroups([]); setGroupName('') }
   useEffect(() => {
     const onPop = () => resetForm()
@@ -202,8 +202,8 @@ function App() {
     {sidebarOpen && <div aria-hidden="true" onClick={closeSidebar} className="fixed inset-0 z-30 bg-[#15152266] lg:hidden"/>}
     <aside aria-label="Sidebar" className={`fixed inset-y-0 left-0 z-40 flex w-[264px] max-w-[85vw] flex-col overflow-y-auto border-r border-(--border) bg-(--surface) px-4 py-6 transition-transform duration-200 lg:z-10 lg:w-[244px] lg:translate-x-0 ${sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'}`}>
       <div className="mb-6 flex items-center justify-end lg:hidden"><button onClick={closeSidebar} aria-label="Close menu" className="grid size-9 place-items-center rounded-lg text-(--text-3) hover:bg-(--hover) lg:hidden"><X size={17}/></button></div>
-      <button onClick={() => { setFilter('all'); closeSidebar() }} className={`mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] ${filter === 'all' ? 'bg-(--accent-soft) font-medium text-(--accent-text)' : 'text-(--text-3) hover:bg-(--hover)'}`}><Users size={16}/> All contacts <span className="ml-auto text-[11px] text-(--text-4)">{contacts.length}</span></button>
-      <div className="mb-2 mt-8 flex items-center justify-between px-2"><span className="text-[10px] font-semibold uppercase tracking-[1.15px] text-(--text-4)">Groups</span><button onClick={openGroupPage} aria-label="Create group" title="Create group" className="grid size-7 place-items-center rounded-md text-(--text-4) hover:bg-(--hover) hover:text-(--text-2)"><Plus size={15}/></button></div>
+      <div className="mb-2 flex items-center justify-between px-2"><span className="text-[10px] font-semibold uppercase tracking-[1.15px] text-(--text-4)">Groups</span><button onClick={openGroupPage} aria-label="Create group" title="Create group" className="grid size-7 place-items-center rounded-md text-(--text-4) hover:bg-(--hover) hover:text-(--text-2)"><Plus size={15}/></button></div>
+      <button onClick={() => { setFilter('all'); closeSidebar() }} aria-current={filter === 'all' ? 'page' : undefined} className={`mb-1 flex w-full items-center gap-3 rounded-lg py-2.5 pl-3 pr-10 text-left text-[13px] ${filter === 'all' ? 'bg-(--accent-soft) font-medium text-(--accent-text)' : 'text-(--text-3) hover:bg-(--hover)'}`}><Folder size={16} className="shrink-0"/><span className="min-w-0 truncate">All</span><span className="ml-auto shrink-0 text-[11px] text-(--text-4)">{contacts.length}</span></button>
       {sortedGroups.length === 0 && <button onClick={openGroupPage} className="flex w-full items-center gap-3 rounded-lg border border-dashed border-(--border) px-3 py-2.5 text-left text-[12px] text-(--text-4) hover:bg-(--hover) hover:text-(--text-2)"><FolderPlus size={16}/> Create group</button>}
       {sortedGroups.map(group => <div key={group.id} data-group-menu className="relative mb-1">
         <button onClick={() => { setFilter(group.id); closeSidebar() }} className={`flex w-full items-center gap-3 rounded-lg py-2.5 pl-3 pr-10 text-left text-[13px] ${filter === group.id ? 'bg-(--accent-soft) font-medium text-(--accent-text)' : 'text-(--text-3) hover:bg-(--hover)'}`}>
