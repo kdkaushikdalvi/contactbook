@@ -16,6 +16,7 @@
   --surface-subtle: #fcfcfd;
   --hover: #f7f8fa;
   --muted: #f1f1f5;
+  --stripe: #f3f3fb;
   --border: #e9eaed;
   --border-subtle: #f0f0f2;
   --text: #202124;
@@ -38,6 +39,7 @@
   --surface-subtle: #1b1c22;
   --hover: #22232a;
   --muted: #2a2b33;
+  --stripe: #20212a;
   --border: #2a2b32;
   --border-subtle: #222329;
   --text: #ececf0;
