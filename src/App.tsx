@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { BriefcaseBusiness, Check, Ellipsis, Plus, SlidersHorizontal, Trash2, Users, X, Download, RefreshCw, Moon, Sun, Menu, MessageSquare, ArrowLeft, Phone, Pencil, Folder, FolderPlus, Pin, PinOff, House, ChevronDown as Eye, ChevronUp as EyeOff, Star, ChevronDown } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { BriefcaseBusiness, Check, Ellipsis, Plus, Trash2, Users, X, Download, RefreshCw, Moon, Sun, Menu, MessageSquare, ArrowLeft, Phone, Pencil, Folder, FolderPlus, Pin, PinOff, House, ChevronDown as Eye, ChevronUp as EyeOff, Star, ChevronDown } from 'lucide-react'
 
 type Contact = { id: string; name: string; phone: string; description?: string; company?: string; color: string; favorite: boolean; groupIds?: string[]; contactCount?: number }
 type Sort = 'most' | 'az' | 'za' | 'recent' | 'manual'
@@ -102,10 +102,12 @@ function App() {
   useEffect(() => { localStorage.setItem('people-filter', filter) }, [filter])
   const [sort, setSort] = useState<Sort>(() => { const saved = localStorage.getItem('people-sort'); return sortOptions.some(o => o.id === saved) ? saved as Sort : 'az' })
   useEffect(() => { localStorage.setItem('people-sort', sort) }, [sort])
-  const [draggedId, setDraggedId] = useState<string | null>(null)
-  const [overId, setOverId] = useState<string | null>(null)
-  const dragRef = useRef<{ id: string; over: string | null } | null>(null)
-  const [page, setPage] = useState<'list' | 'contact' | 'group'>('list')
+  /** Live drag state for rendering: which card, where it started, where it would land, and how far it has moved. */
+  const [drag, setDrag] = useState<{ id: string; from: number; to: number; dy: number; size: number; settling: boolean } | null>(null)
+  /** Layout measured at drag start, plus the latest values, so pointer moves never read stale state. */
+  const dragRef = useRef<{ id: string; from: number; to: number; dy: number; startY: number; startScroll: number; centers: number[]; heights: number[]; gap: number } | null>(null)
+  const [page, setPage] = useState<'list' | 'contact' | 'group' | 'manage-groups'>('list')
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
@@ -146,11 +148,9 @@ function App() {
     if (sort === 'manual') return contacts.indexOf(a) - contacts.indexOf(b)
     return byName
   }), [contacts, filter, sort])
-  const reorderContact = (targetId: string, sourceId = draggedId) => {
-    if (!sourceId || sourceId === targetId) return
+  const reorderContact = (sourceId: string, to: number) => {
     const from = filtered.findIndex(contact => contact.id === sourceId)
-    const to = filtered.findIndex(contact => contact.id === targetId)
-    if (from < 0 || to < 0) return
+    if (from < 0 || to < 0 || to >= filtered.length || from === to) return
     const reordered = [...filtered]
     const [moved] = reordered.splice(from, 1)
     reordered.splice(to, 0, moved)
@@ -159,21 +159,74 @@ function App() {
     save(contacts.map(contact => visibleIds.has(contact.id) ? reordered[index++] : contact))
     setSort('manual')
   }
+  const settleMs = 220
+  const dragEase = `transform ${settleMs}ms cubic-bezier(.2,.8,.2,1)`
+  const startDrag = (event: ReactPointerEvent<HTMLButtonElement>, contactId: string) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    if (dragRef.current) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const rects = [...document.querySelectorAll<HTMLElement>('[data-contact-id]')].map(card => card.getBoundingClientRect())
+    const from = filtered.findIndex(contact => contact.id === contactId)
+    if (from < 0 || rects.length !== filtered.length) return
+    const gap = rects.length > 1 ? rects[1].top - rects[0].bottom : 12
+    const heights = rects.map(rect => rect.height)
+    dragRef.current = { id: contactId, from, to: from, dy: 0, startY: event.clientY, startScroll: window.scrollY, centers: rects.map(rect => rect.top + window.scrollY + rect.height / 2), heights, gap }
+    setDrag({ id: contactId, from, to: from, dy: 0, size: heights[from] + gap, settling: false })
+  }
+  const moveDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const current = dragRef.current
+    if (!current) return
+    event.preventDefault()
+    if (event.clientY < 80) window.scrollBy(0, -10)
+    else if (event.clientY > window.innerHeight - 80) window.scrollBy(0, 10)
+    const dy = event.clientY - current.startY + window.scrollY - current.startScroll
+    const center = current.centers[current.from] + dy
+    let to = current.from
+    for (let i = current.from + 1; i < current.centers.length; i++) if (center > current.centers[i]) to = i
+    for (let i = current.from - 1; i >= 0; i--) if (center < current.centers[i]) to = i
+    current.dy = dy; current.to = to
+    setDrag(prev => prev && { ...prev, dy, to })
+  }
+  const endDrag = (cancelled = false) => {
+    const current = dragRef.current
+    if (!current) return
+    const { id, from, heights, gap } = current
+    const to = cancelled ? from : current.to
+    // Glide the card into its new slot, then commit the order with transitions off so nothing jumps.
+    let offset = 0
+    if (to > from) for (let i = from + 1; i <= to; i++) offset += heights[i] + gap
+    else for (let i = to; i < from; i++) offset -= heights[i] + gap
+    setDrag(prev => prev && { ...prev, to, dy: offset, settling: true })
+    window.setTimeout(() => {
+      dragRef.current = null
+      if (to !== from) reorderContact(id, to)
+      setDrag(null)
+    }, settleMs)
+  }
+  const cardStyle = (index: number, contactId: string): CSSProperties | undefined => {
+    if (!drag) return undefined
+    if (contactId === drag.id) return { position: 'relative', zIndex: 20, transform: `translateY(${drag.dy}px) scale(${drag.settling ? 1 : 1.03})`, transition: drag.settling ? `${dragEase}, box-shadow ${settleMs}ms` : 'box-shadow 150ms', boxShadow: drag.settling ? undefined : '0 18px 40px #00000059, 0 4px 12px #00000033' }
+    const shift = drag.from < drag.to && index > drag.from && index <= drag.to ? -drag.size : drag.from > drag.to && index >= drag.to && index < drag.from ? drag.size : 0
+    return { transform: shift ? `translateY(${shift}px)` : 'translateY(0)', transition: dragEase }
+  }
   const markContacted = (id: string) => save(contacts.map(contact => contact.id === id ? { ...contact, contactCount: (contact.contactCount ?? 0) + 1 } : contact))
   const title = activeGroup?.name ?? 'All'
-  const resetForm = () => { setPage('list'); setEditingId(null); setName(''); setPhone(''); setDescription(''); setNewContactGroups([]); setGroupName('') }
+  const resetForm = () => { setPage('list'); setEditingId(null); setEditingGroupId(null); setName(''); setPhone(''); setDescription(''); setNewContactGroups([]); setGroupName('') }
   useEffect(() => {
     const onPop = () => resetForm()
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
-  const openPage = (next: 'contact' | 'group') => {
+  const openPage = (next: 'contact' | 'group' | 'manage-groups') => {
     if (page === 'list') window.history.pushState({ page: next }, '')
     else window.history.replaceState({ page: next }, '')
     setPage(next); setSidebarOpen(false); setGroupMenu(null); window.scrollTo(0, 0)
   }
   const showForm = () => openPage('contact')
-  const openGroupPage = () => { setGroupName(''); openPage('group') }
+  const openGroupPage = () => { setEditingGroupId(null); setGroupName(''); openPage('group') }
+  const openManageGroups = () => openPage('manage-groups')
+  const openEditGroup = (group: Group) => { setEditingGroupId(group.id); setGroupName(group.name); openPage('group') }
   const closeForm = () => { if (window.history.state?.page) window.history.back(); else resetForm() }
   const openAddContact = () => {
     const preset = activeGroup?.id ?? defaultGroupId
@@ -201,7 +254,9 @@ function App() {
     event.preventDefault()
     const trimmed = groupName.trim()
     if (!trimmed) return
-    if (groups.some(group => group.name.toLowerCase() === trimmed.toLowerCase())) { setNotice(`A group named “${trimmed}” already exists.`); return }
+    if (groups.some(group => group.id !== editingGroupId && group.name.toLowerCase() === trimmed.toLowerCase())) { setNotice(`A group named �${trimmed}� already exists.`); return }
+    if (editingGroupId) { saveGroups(groups.map(group => group.id === editingGroupId ? { ...group, name: trimmed } : group)); closeForm(); return }
+
     const group: Group = { id: crypto.randomUUID(), name: trimmed, pinned: false, createdAt: Date.now() }
     saveGroups([...groups, group])
     setFilter(group.id); closeForm()
@@ -261,7 +316,7 @@ function App() {
       </div>)}
       <div className="mt-auto pt-8">
       <div className="mb-3 flex items-center justify-between px-2"><span className="text-[10px] font-semibold uppercase tracking-[1.15px] text-(--text-4)">Manage</span></div>
-      <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><SlidersHorizontal size={16}/> Import & export</button>
+      <button onClick={openManageGroups} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><Folder size={16}/> Manage groups</button>
       <div className="mb-4 mt-5 space-y-1 border-t border-(--border-subtle) pt-4"><button onClick={() => { closeSidebar(); void installApp() }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><Download size={16}/> {isInstalled ? 'App installed' : 'Install app'}</button><button onClick={() => { closeSidebar(); void clearCache() }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)"><RefreshCw size={16}/> Refresh</button></div>
       <div className="space-y-1 border-t border-(--border-subtle) pt-4"><button onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-(--text-3) hover:bg-(--hover)">{theme === 'dark' ? <Moon size={16}/> : <Sun size={16}/>} Theme <span className="ml-auto rounded-md bg-(--muted) px-1.5 py-0.5 text-[11px] capitalize text-(--text-2)">{theme}</span></button></div>
       </div>
@@ -277,14 +332,17 @@ function App() {
         </form>
       </section> : page === 'group' ? <section className="mx-auto max-w-xl px-4 pb-10 pt-6 sm:px-5 md:px-10 md:py-9">
         <form onSubmit={createGroup}>
-          <div className="mb-6 flex items-center gap-2"><button type="button" onClick={closeForm} aria-label="Back" title="Back" className="mr-1 grid size-10 place-items-center rounded-lg border border-(--border) text-(--text-2) hover:bg-(--hover)"><ArrowLeft size={18}/></button><h1 className="text-xl font-semibold tracking-tight">New group</h1></div>
+          <div className="mb-6 flex items-center gap-2"><button type="button" onClick={closeForm} aria-label="Back" title="Back" className="mr-1 grid size-10 place-items-center rounded-lg border border-(--border) text-(--text-2) hover:bg-(--hover)"><ArrowLeft size={18}/></button><h1 className="text-xl font-semibold tracking-tight">{editingGroupId ? 'Edit group' : 'New group'}</h1></div>
           <label className="block text-xs font-medium text-(--text-2)">Group name <input required autoFocus maxLength={40} value={groupName} onChange={event => setGroupName(event.target.value)} className="mt-1.5 h-11 w-full rounded-lg border border-(--border) bg-(--surface) px-3 text-sm font-normal outline-none focus:border-(--accent-border)"/></label>
           <div className="mt-8 flex justify-end gap-2"><button type="button" onClick={closeForm} aria-label="Cancel" title="Cancel" className="grid size-10 place-items-center rounded-lg border border-(--border) text-(--text-2) hover:bg-(--hover)"><X size={18}/></button><button type="submit" aria-label="Save" title="Save" className="grid size-10 place-items-center rounded-lg bg-(--accent) text-white hover:bg-(--accent-hover)"><Check size={18}/></button></div>
         </form>
+      </section> : page === 'manage-groups' ? <section className="mx-auto max-w-2xl px-4 pb-10 pt-6 sm:px-5 md:px-10 md:py-9">
+        <div className="mb-6 flex items-center justify-between gap-3"><div><h1 className="text-xl font-semibold tracking-tight">Manage groups</h1><p className="mt-1 text-sm text-(--text-4)">Edit, delete, or choose a default group.</p></div><button onClick={openGroupPage} aria-label="Add group" title="Add group" className="grid size-10 place-items-center rounded-lg bg-(--accent) text-white hover:bg-(--accent-hover)"><Plus size={18}/></button></div>
+        <div className="grid gap-2">{sortedGroups.map(group => <article key={group.id} className="flex items-center gap-3 rounded-xl border border-(--border) bg-(--surface) p-3"><Folder size={17} className="shrink-0 text-(--text-4)"/><span className="min-w-0 flex-1 truncate text-sm font-medium">{group.name}</span>{defaultGroupId === group.id && <span className="rounded-md bg-(--accent-soft) px-2 py-1 text-[10px] font-medium text-(--accent-text)">Default</span>}<button onClick={() => toggleDefault(group.id)} aria-label={defaultGroupId === group.id ? `Remove ${group.name} as default` : `Make ${group.name} default`} title={defaultGroupId === group.id ? 'Remove default' : 'Make default'} className={`grid size-9 place-items-center rounded-lg hover:bg-(--hover) ${defaultGroupId === group.id ? 'text-(--accent)' : 'text-(--text-4)'}`}><House size={15}/></button><button onClick={() => openEditGroup(group)} aria-label={`Edit ${group.name}`} title="Edit group" className="grid size-9 place-items-center rounded-lg text-(--text-4) hover:bg-(--hover)"><Pencil size={15}/></button><button onClick={() => deleteGroup(group.id)} aria-label={`Delete ${group.name}`} title="Delete group" className="grid size-9 place-items-center rounded-lg text-red-500 hover:bg-red-500/10"><Trash2 size={15}/></button></article>)}{groups.length === 0 && <p className="rounded-xl border border-dashed border-(--border) p-8 text-center text-sm text-(--text-4)">No groups yet.</p>}</div>
       </section> : <section className="mx-auto px-4 pb-10 pt-7 sm:px-5 sm:py-9 md:px-10 md:py-11 max-lg:pb-28">
-        {activeGroup && <div className="mb-6 flex flex-wrap gap-2"><button onClick={() => togglePin(activeGroup.id)} aria-pressed={activeGroup.pinned} className={chip(activeGroup.pinned)}>{activeGroup.pinned ? <><Pin size={12}/> Pinned</> : <><Pin size={12}/> Pin to top</>}</button><button onClick={() => toggleDefault(activeGroup.id)} aria-pressed={defaultGroupId === activeGroup.id} className={chip(defaultGroupId === activeGroup.id)}><House size={12}/> {defaultGroupId === activeGroup.id ? 'Default group' : 'Make default'}</button></div>}
+        
         <div>
-          {<div className="grid gap-3">{filtered.map(contact => <article key={contact.id} data-contact-id={contact.id} className={`flex flex-col rounded-xl bg-(--surface) shadow-[0_1px_2px_#1d23300f,0_4px_14px_#1d233014] transition hover:shadow-[0_2px_4px_#1d233014,0_8px_24px_#1d23301f] even:bg-(--stripe) dark:shadow-[0_1px_2px_#0006,0_6px_18px_#0008] dark:hover:shadow-[0_2px_4px_#0008,0_10px_28px_#000a] ${draggedId === contact.id ? 'opacity-50' : ''} ${overId === contact.id && draggedId !== contact.id ? 'ring-2 ring-(--accent-border)' : ''}`}><div className="flex items-center gap-3 p-3.5"><div className={`grid size-10 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${avatar(contact.color)}`}>{initials(contact.name)}</div><div className="min-w-0 flex-1"><div className="flex min-w-0 items-baseline gap-2"><span className="truncate text-lg font-medium text-(--text)">{contact.name}</span><button onClick={() => setExpandedContactId(expandedContactId === contact.id ? null : contact.id)} aria-label={`${expandedContactId === contact.id ? 'Hide' : 'Show'} details for ${contact.name}`} title={expandedContactId === contact.id ? 'Hide details' : 'Show details'} aria-expanded={expandedContactId === contact.id} className="grid size-8 shrink-0 place-items-center rounded-md text-(--text-4) hover:bg-(--hover) hover:text-(--accent)">{expandedContactId === contact.id ? <EyeOff size={15}/> : <Eye size={15}/>}</button></div>{contact.company && <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-(--text-4)"><BriefcaseBusiness size={12} className="shrink-0"/>{contact.company}</p>}</div><button type="button" aria-label={`Drag to reorder ${contact.name}`} title="Drag to reorder" onContextMenu={event => event.preventDefault()} onPointerDown={event => { if (event.pointerType === 'mouse' && event.button !== 0) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); dragRef.current = { id: contact.id, over: null }; setDraggedId(contact.id); setOverId(null) }} onPointerMove={event => { const drag = dragRef.current; if (!drag || drag.id !== contact.id) return; event.preventDefault(); if (event.clientY < 80) window.scrollBy(0, -12); else if (event.clientY > window.innerHeight - 80) window.scrollBy(0, 12); const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-contact-id]'); drag.over = target?.getAttribute('data-contact-id') ?? null; setOverId(drag.over) }} onPointerUp={() => { const drag = dragRef.current; dragRef.current = null; if (drag?.id === contact.id && drag.over) reorderContact(drag.over, contact.id); setDraggedId(null); setOverId(null) }} onPointerCancel={() => { dragRef.current = null; setDraggedId(null); setOverId(null) }} style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }} className="grid size-8 shrink-0 cursor-grab select-none place-items-center rounded-md text-(--text-4) hover:bg-(--hover) hover:text-(--text-2) active:cursor-grabbing"><Menu size={16} className="pointer-events-none"/></button></div>{expandedContactId === contact.id && <div className="mx-3.5 mb-3 rounded-lg bg-(--hover) p-3 text-sm"><p className="text-xs font-medium text-(--text-4)">Mobile</p><p className="mt-1 text-(--text)">{contact.phone || 'No mobile number'}</p>{contact.description && <><p className="mt-3 text-xs font-medium text-(--text-4)">Description</p><p className="mt-1 whitespace-pre-wrap text-(--text-2)">{contact.description}</p></>}</div>}<div className="mt-auto flex items-center gap-2 px-3.5 pb-3.5">{(() => { const names = sortedGroups.filter(group => contact.groupIds?.includes(group.id)).map(group => group.name); const text = names.length ? names.join(', ') : 'All'; const key = `chip:${contact.id}`; return <div data-group-menu className="relative min-w-0 max-w-[45%] shrink-0"><button onClick={() => setGroupMenu(groupMenu === key ? null : key)} title={`${text} · Change group`} aria-label={`Change group for ${contact.name}, currently ${text}`} aria-haspopup="menu" aria-expanded={groupMenu === key} className="flex max-w-full items-center gap-1 rounded-full bg-(--accent-soft) px-2.5 py-1 text-[11px] font-medium text-(--accent-text) transition hover:brightness-95 hover:ring-1 hover:ring-(--accent-border) dark:hover:brightness-125"><Folder size={11} className="shrink-0"/><span className="truncate">{text}</span><ChevronDown size={11} className={`shrink-0 transition-transform ${groupMenu === key ? 'rotate-180' : ''}`}/></button>{groupMenu === key && <div role="menu" className="absolute bottom-full left-0 z-30 mb-2 w-56 overflow-hidden rounded-xl border border-(--border) bg-(--surface) p-1.5 shadow-[0_8px_30px_#0000002e] dark:shadow-[0_8px_30px_#00000080]"><p className="px-2.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[.8px] text-(--text-4)">Move to</p><div className="max-h-56 overflow-y-auto">{[{ id: null as string | null, name: 'All' }, ...sortedGroups].map(target => { const current = target.id === null ? !contact.groupIds?.length : contact.groupIds?.length === 1 && contact.groupIds[0] === target.id; return <button key={target.id ?? '__all'} role="menuitemradio" aria-checked={current} onClick={() => { setGroupMenu(null); moveContact(contact.id, target.id) }} className={`flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors ${current ? 'bg-(--accent-soft) font-medium text-(--accent-text)' : 'text-(--text-2) hover:bg-(--hover) hover:text-(--text)'}`}><Folder size={15} className="shrink-0"/><span className="truncate">{target.name}</span>{current && <Check size={14} className="ml-auto shrink-0"/>}</button> })}</div></div>}</div> })()}<div data-group-menu className="relative ml-auto shrink-0"><button onClick={() => setGroupMenu(groupMenu === `card:${contact.id}` ? null : `card:${contact.id}`)} aria-label={`Options for ${contact.name}`} title="More options" aria-haspopup="menu" aria-expanded={groupMenu === `card:${contact.id}`} className="grid size-9 place-items-center rounded-lg border border-(--border) text-(--text-4) hover:bg-(--hover) hover:text-(--text-2)"><Ellipsis size={15}/></button>{groupMenu === `card:${contact.id}` && <div role="menu" className="absolute bottom-full right-0 z-30 mb-2 w-56 overflow-hidden rounded-xl border border-(--border) bg-(--surface) p-1.5 shadow-[0_8px_30px_#0000002e] dark:shadow-[0_8px_30px_#00000080]"><button role="menuitem" onClick={() => { setGroupMenu(null); openEditContact(contact) }} className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors text-(--text-2) hover:bg-(--hover) hover:text-(--text)"><Pencil size={15} className="shrink-0 text-(--text-4)"/>Edit contact</button><button role="menuitem" onClick={() => { setGroupMenu(null); toggleDefaultContact(contact.id) }} className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors text-(--text-2) hover:bg-(--hover) hover:text-(--text)"><Star size={15} className={`shrink-0 ${defaultContactId === contact.id ? 'fill-amber-400 text-amber-400' : 'text-(--text-4)'}`}/>{defaultContactId === contact.id ? 'Remove as default' : 'Make default'}</button><div className="my-1.5 h-px bg-(--border-subtle)"/><button role="menuitem" onClick={() => { setGroupMenu(null); save(contacts.filter(c => c.id !== contact.id)); if (defaultContactId === contact.id) toggleDefaultContact(contact.id) }} className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors text-red-500 hover:bg-red-500/10"><Trash2 size={15} className="shrink-0"/>Delete contact</button></div>}</div>{contact.phone ? <div><QuickActions phone={contact.phone} name={contact.name} onUse={() => markContacted(contact.id)} layout="footer"/></div> : <p className="text-right text-[11px] text-(--text-4)">Add a mobile number to call or message.</p>}</div></article>)}</div>}
+          {<div className="grid gap-3">{filtered.map((contact, index) => <article key={contact.id} data-contact-id={contact.id} style={cardStyle(index, contact.id)} className={`flex flex-col rounded-xl bg-(--surface) shadow-[0_1px_2px_#1d23300f,0_4px_14px_#1d233014] transition-shadow hover:shadow-[0_2px_4px_#1d233014,0_8px_24px_#1d23301f] even:bg-(--stripe) dark:shadow-[0_1px_2px_#0006,0_6px_18px_#0008] dark:hover:shadow-[0_2px_4px_#0008,0_10px_28px_#000a] ${drag?.id === contact.id && !drag.settling ? 'select-none' : ''}`}><div className="flex items-center gap-3 p-3.5"><div className={`grid size-10 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${avatar(contact.color)}`}>{initials(contact.name)}</div><div className="min-w-0 flex-1"><div className="flex min-w-0 items-baseline gap-2"><span className="truncate text-lg font-medium text-(--text)">{contact.name}</span><button onClick={() => setExpandedContactId(expandedContactId === contact.id ? null : contact.id)} aria-label={`${expandedContactId === contact.id ? 'Hide' : 'Show'} details for ${contact.name}`} title={expandedContactId === contact.id ? 'Hide details' : 'Show details'} aria-expanded={expandedContactId === contact.id} className="grid size-8 shrink-0 place-items-center rounded-md text-(--text-4) hover:bg-(--hover) hover:text-(--accent)">{expandedContactId === contact.id ? <EyeOff size={15}/> : <Eye size={15}/>}</button></div>{contact.company && <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-(--text-4)"><BriefcaseBusiness size={12} className="shrink-0"/>{contact.company}</p>}</div><button type="button" aria-label={`Drag to reorder ${contact.name}`} title="Drag to reorder" onContextMenu={event => event.preventDefault()} onPointerDown={event => startDrag(event, contact.id)} onPointerMove={moveDrag} onPointerUp={() => endDrag()} onPointerCancel={() => endDrag(true)} style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }} className="grid size-8 shrink-0 cursor-grab select-none place-items-center rounded-md text-(--text-4) hover:bg-(--hover) hover:text-(--text-2) active:cursor-grabbing"><Menu size={16} className="pointer-events-none"/></button></div>{expandedContactId === contact.id && <div className="mx-3.5 mb-3 rounded-lg bg-(--hover) p-3 text-sm"><p className="text-xs font-medium text-(--text-4)">Mobile</p><p className="mt-1 text-(--text)">{contact.phone || 'No mobile number'}</p>{contact.description && <><p className="mt-3 text-xs font-medium text-(--text-4)">Description</p><p className="mt-1 whitespace-pre-wrap text-(--text-2)">{contact.description}</p></>}</div>}<div className="mt-auto flex items-center gap-2 px-3.5 pb-3.5">{(() => { const names = sortedGroups.filter(group => contact.groupIds?.includes(group.id)).map(group => group.name); const text = names.length ? names.join(', ') : 'All'; const key = `chip:${contact.id}`; return <div data-group-menu className="relative min-w-0 max-w-[45%] shrink-0"><button onClick={() => setGroupMenu(groupMenu === key ? null : key)} title={`${text} · Change group`} aria-label={`Change group for ${contact.name}, currently ${text}`} aria-haspopup="menu" aria-expanded={groupMenu === key} className="flex max-w-full items-center gap-1 rounded-full bg-(--accent-soft) px-2.5 py-1 text-[11px] font-medium text-(--accent-text) transition hover:brightness-95 hover:ring-1 hover:ring-(--accent-border) dark:hover:brightness-125"><Folder size={11} className="shrink-0"/><span className="truncate">{text}</span><ChevronDown size={11} className={`shrink-0 transition-transform ${groupMenu === key ? 'rotate-180' : ''}`}/></button>{groupMenu === key && <div role="menu" className="absolute bottom-full left-0 z-30 mb-2 w-56 overflow-hidden rounded-xl border border-(--border) bg-(--surface) p-1.5 shadow-[0_8px_30px_#0000002e] dark:shadow-[0_8px_30px_#00000080]"><p className="px-2.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[.8px] text-(--text-4)">Move to</p><div className="max-h-56 overflow-y-auto">{[{ id: null as string | null, name: 'All' }, ...sortedGroups].map(target => { const current = target.id === null ? !contact.groupIds?.length : contact.groupIds?.length === 1 && contact.groupIds[0] === target.id; return <button key={target.id ?? '__all'} role="menuitemradio" aria-checked={current} onClick={() => { setGroupMenu(null); moveContact(contact.id, target.id) }} className={`flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors ${current ? 'bg-(--accent-soft) font-medium text-(--accent-text)' : 'text-(--text-2) hover:bg-(--hover) hover:text-(--text)'}`}><Folder size={15} className="shrink-0"/><span className="truncate">{target.name}</span>{current && <Check size={14} className="ml-auto shrink-0"/>}</button> })}</div></div>}</div> })()}<div data-group-menu className="relative ml-auto shrink-0"><button onClick={() => setGroupMenu(groupMenu === `card:${contact.id}` ? null : `card:${contact.id}`)} aria-label={`Options for ${contact.name}`} title="More options" aria-haspopup="menu" aria-expanded={groupMenu === `card:${contact.id}`} className="grid size-9 place-items-center rounded-lg border border-(--border) text-(--text-4) hover:bg-(--hover) hover:text-(--text-2)"><Ellipsis size={15}/></button>{groupMenu === `card:${contact.id}` && <div role="menu" className="absolute bottom-full right-0 z-30 mb-2 w-56 overflow-hidden rounded-xl border border-(--border) bg-(--surface) p-1.5 shadow-[0_8px_30px_#0000002e] dark:shadow-[0_8px_30px_#00000080]"><button role="menuitem" onClick={() => { setGroupMenu(null); openEditContact(contact) }} className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors text-(--text-2) hover:bg-(--hover) hover:text-(--text)"><Pencil size={15} className="shrink-0 text-(--text-4)"/>Edit contact</button><button role="menuitem" onClick={() => { setGroupMenu(null); toggleDefaultContact(contact.id) }} className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors text-(--text-2) hover:bg-(--hover) hover:text-(--text)"><Star size={15} className={`shrink-0 ${defaultContactId === contact.id ? 'fill-amber-400 text-amber-400' : 'text-(--text-4)'}`}/>{defaultContactId === contact.id ? 'Remove as default' : 'Make default'}</button><div className="my-1.5 h-px bg-(--border-subtle)"/><button role="menuitem" onClick={() => { setGroupMenu(null); save(contacts.filter(c => c.id !== contact.id)); if (defaultContactId === contact.id) toggleDefaultContact(contact.id) }} className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors text-red-500 hover:bg-red-500/10"><Trash2 size={15} className="shrink-0"/>Delete contact</button></div>}</div>{contact.phone ? <div><QuickActions phone={contact.phone} name={contact.name} onUse={() => markContacted(contact.id)} layout="footer"/></div> : <p className="text-right text-[11px] text-(--text-4)">Add a mobile number to call or message.</p>}</div></article>)}</div>}
           {filtered.length === 0 && <div className="p-12 text-center"><div className="mx-auto grid size-10 place-items-center rounded-full bg-(--accent-soft) text-(--accent-text)"><Users size={17}/></div><p className="mt-3 text-sm font-medium">No contacts</p></div>}
         </div>
         
